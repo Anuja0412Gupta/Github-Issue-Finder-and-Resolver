@@ -1,0 +1,33 @@
+# Render deployment configuration
+# https://render.com/docs/blueprint-spec
+
+services:
+  # API + Orchestrator
+  - type: web
+    name: issue-fixer-api
+    runtime: python
+    rootDir: api
+    buildCommand: pip install -e .
+    startCommand: uvicorn src.issuefixer.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: GITHUB_TOKEN
+        sync: false   # set in Render dashboard
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SECRET_KEY
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: issue-fixer-db
+          property: connectionString
+      - key: ALLOWED_ORIGIN
+        sync: false   # set to your Vercel URL
+      - key: MOCK_MODE
+        value: false
+    healthCheckPath: /health
+
+databases:
+  - name: issue-fixer-db
+    plan: free
+    databaseName: issuefixer
+    user: issuefixer

@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+.venv/
+venv/
+.env
+dist/
+build/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+*.db
+*.db-shm
+*.db-wal
+
+# Node
+node_modules/
+.next/
+.vercel/
+frontend/.env.local
+
+# Git
+.git/
+
+# Temp
+*.patch
+.issuefixer_patch.diff
+/eval/results/
+
+# OS
+.DS_Store
+Thumbs.db
