@@ -14,8 +14,8 @@ class Settings(BaseSettings):
 
     # LLM
     gemini_api_key: str = Field(default="", description="Google AI Studio key")
-    gemini_model_heavy: str = "gemini-2.5-flash"
-    gemini_model_fast: str = "gemini-2.5-flash-lite"
+    gemini_model_heavy: str = "gemini-3.5-flash"
+    gemini_model_fast: str = "gemini-3.5-flash-lite"
 
     # Database
     database_url: str = Field(default="sqlite+aiosqlite:///./issuefixer.db")
