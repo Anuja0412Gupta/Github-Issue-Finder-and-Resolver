@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import json
-import re
-
 import structlog
 
 from ..config import settings
 from ..providers.gemini import GeminiProvider, MockProvider, ProviderUsage
 from ..schemas import FixerResult, ReproducerResult, RunState, VerifierResult
+from .utils import extract_json_dict
 
 log = structlog.get_logger()
 
@@ -88,9 +86,8 @@ Review the patch and test results. Is this fix correct and safe?"""
 
 
 def _parse_verifier(text: str, regression_output: str, suite_output: str | None) -> VerifierResult:
-    text = re.sub(r"```(?:json)?\s*", "", text).strip().rstrip("`").strip()
     try:
-        data = json.loads(text)
+        data = extract_json_dict(text)
         return VerifierResult(
             passed=bool(data.get("passed", False)),
             regression_test_output=regression_output,

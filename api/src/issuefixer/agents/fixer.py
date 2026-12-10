@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import re
 from pathlib import Path
 
 import structlog
@@ -18,6 +16,7 @@ from ..schemas import (
     RunState,
     TriageResult,
 )
+from .utils import extract_json_dict
 
 log = structlog.get_logger()
 
@@ -121,9 +120,8 @@ def _build_file_context(root: Path, explorer: ExplorerResult, max_lines: int = 3
 
 
 def _parse_fixer(text: str, attempt: int) -> FixerResult:
-    text = re.sub(r"```(?:json)?\s*", "", text).strip().rstrip("`").strip()
     try:
-        data = json.loads(text)
+        data = extract_json_dict(text)
         raw_changes = data.get("changed_files", [])
         edits = [
             FileEdit(

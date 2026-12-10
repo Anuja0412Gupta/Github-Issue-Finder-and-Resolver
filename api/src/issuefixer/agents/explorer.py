@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
 import os
-import re
 from pathlib import Path
 
 import structlog
@@ -12,6 +10,7 @@ import structlog
 from ..config import settings
 from ..providers.gemini import GeminiProvider, MockProvider, ProviderUsage
 from ..schemas import ExplorerCandidate, ExplorerResult, RunState, TriageResult
+from .utils import extract_json_dict
 
 log = structlog.get_logger()
 
@@ -74,6 +73,8 @@ Identify the top candidate files/functions containing the bug."""
         )
 
         result = _parse_explorer(resp.text)
+        if not result.candidates:
+            result = _keyword_fallback(repo_path, file_list, triage.keywords)
         log.info("explorer.done", run_id=state.run_id, candidates=len(result.candidates))
         return result, resp.usage
 
@@ -95,10 +96,43 @@ def _collect_source_files(repo_path: str, max_files: int = 300) -> list[str]:
 
 
 def _parse_explorer(text: str) -> ExplorerResult:
-    text = re.sub(r"```(?:json)?\s*", "", text).strip().rstrip("`").strip()
     try:
-        data = json.loads(text)
+        data = extract_json_dict(text)
         candidates = [ExplorerCandidate(**c) for c in data.get("candidates", [])]
         return ExplorerResult(candidates=candidates, summary=data.get("summary", ""))
     except Exception:
         return ExplorerResult(candidates=[], summary=f"Explorer parsing failed. Raw: {text[:200]}")
+
+
+def _keyword_fallback(
+    repo_path: str, file_list: list[str], keywords: list[str]
+) -> ExplorerResult:
+    """Rank source files by keyword matches when LLM JSON parsing yields 0 candidates."""
+    root = Path(repo_path)
+    scored: list[tuple[int, str]] = []
+    kw_lower = [k.lower() for k in keywords if len(k) >= 3]
+    for rel in file_list:
+        rel_norm = rel.replace("\\", "/")
+        if "/test" in rel_norm.lower() or rel_norm.lower().startswith("test"):
+            continue
+        fp = root / rel
+        if not fp.is_file():
+            continue
+        try:
+            text = fp.read_text(encoding="utf-8", errors="ignore").lower()
+        except Exception:
+            continue
+        score = sum(text.count(k) for k in kw_lower)
+        if score > 0 or rel_norm.startswith("src/"):
+            scored.append((score, rel))
+
+    scored.sort(key=lambda x: x[0], reverse=True)
+    candidates = [
+        ExplorerCandidate(
+            file_path=rel,
+            relevance_score=min(0.9, 0.4 + 0.05 * sc),
+            evidence=f"Keyword fallback match (hits={sc})",
+        )
+        for sc, rel in scored[:5]
+    ]
+    return ExplorerResult(candidates=candidates, summary="Ranked via keyword fallback.")

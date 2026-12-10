@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import re
 from pathlib import Path
 
 import structlog
@@ -11,6 +9,7 @@ import structlog
 from ..config import settings
 from ..providers.gemini import GeminiProvider, MockProvider, ProviderUsage
 from ..schemas import ExplorerResult, ReproducerResult, RunState, TriageResult
+from .utils import extract_json_dict
 
 log = structlog.get_logger()
 
@@ -94,9 +93,8 @@ def _read_candidate_snippets(repo_path: str, explorer: ExplorerResult, max_lines
 
 
 def _parse_reproducer(text: str, issue_number: int) -> ReproducerResult:
-    text = re.sub(r"```(?:json)?\s*", "", text).strip().rstrip("`").strip()
     try:
-        data = json.loads(text)
+        data = extract_json_dict(text)
         return ReproducerResult(
             test_code=data["test_code"],
             test_file_path=data["test_file_path"],

@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import json
-import re
-
 import structlog
 
 from ..config import settings
 from ..guards.input_guard import check_prompt_injection, redact_secrets
 from ..providers.gemini import GeminiProvider, MockProvider, ProviderUsage
 from ..schemas import RunState, TriageResult
+from .utils import extract_json_dict
 
 log = structlog.get_logger()
 
@@ -71,10 +69,8 @@ Analyze the above issue and return the JSON summary."""
 
 
 def _parse_triage(text: str) -> TriageResult:
-    # Strip markdown fences if present
-    text = re.sub(r"```(?:json)?\s*", "", text).strip().rstrip("`").strip()
     try:
-        data = json.loads(text)
+        data = extract_json_dict(text)
         return TriageResult(**data)
     except Exception:
         # Fallback
