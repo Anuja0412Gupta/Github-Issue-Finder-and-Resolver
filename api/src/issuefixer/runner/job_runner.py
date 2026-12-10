@@ -19,6 +19,7 @@ import structlog
 
 from ..adapters.profiler import RepoProfile
 from ..config import settings
+from ..schemas import FileEdit
 
 log = structlog.get_logger()
 
@@ -90,6 +91,43 @@ class JobRunner:
             return RunResult(exit_code=1, output=f"BLOCKED: command not on allow-list: {cmd_str}")
 
         return await self._run_raw(cmd_str, timeout=settings.job_timeout_seconds)
+
+    async def apply_edits(self, edits: list[FileEdit]) -> tuple[bool, str]:
+        """Apply exact snippet replacements to source files and return (ok, git_diff_or_err)."""
+        if not edits:
+            return False, "No file edits provided"
+
+        for edit in edits:
+            # Guardrail: canonicalize and prevent path traversal outside workspace
+            target = (self._repo_path / edit.file_path).resolve()
+            if not target.is_relative_to(self._repo_path):
+                return False, f"Blocked path traversal: {edit.file_path}"
+
+            # Guardrail: Fixer cannot modify test files
+            rel_lower = edit.file_path.replace("\\", "/").lower()
+            if (
+                rel_lower.startswith("tests/")
+                or rel_lower.startswith("test/")
+                or "/tests/" in rel_lower
+                or target.name.startswith("test_")
+                or target.name.endswith("_test.py")
+            ):
+                return False, f"Fixer cannot modify test file: {edit.file_path}"
+
+            if not target.is_file():
+                return False, f"File does not exist: {edit.file_path}"
+
+            content = target.read_text(encoding="utf-8", errors="replace")
+            if not edit.original_snippet or edit.original_snippet not in content:
+                return False, f"Original snippet not found in {edit.file_path}"
+
+            new_content = content.replace(edit.original_snippet, edit.replacement_snippet, 1)
+            target.write_text(new_content, encoding="utf-8")
+
+        diff_res = await self._run_raw("git diff", timeout=30)
+        if diff_res.exit_code != 0 or not diff_res.output.strip():
+            return False, "No diff produced after applying edits"
+        return True, diff_res.output
 
     async def apply_patch(self, patch: str) -> bool:
         """Apply a unified diff patch to the workspace."""

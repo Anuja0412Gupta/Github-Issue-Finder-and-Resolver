@@ -165,6 +165,7 @@ class Orchestrator:
 
             # Fixer
             try:
+                _emit(state, AgentName.FIXER, "started", f"Generating fix (attempt {attempt})")
                 fixer_result, usage = await self._fixer.run(
                     state, triage, explorer, state.reproducer or _empty_reproducer(),
                     self._repo_path, attempt, last_feedback,
@@ -176,18 +177,38 @@ class Orchestrator:
                 if last_patch and last_patch == fixer_result.patch:
                     state.status = RunStatus.UNRESOLVED
                     state.stop_reason = "Repeated diff — fixer is stuck"
+                    _emit(state, AgentName.FIXER, "completed", "Repeated diff detected")
                     break
                 last_patch = fixer_result.patch
 
             except Exception as e:
                 return _fail(state, f"Fixer attempt {attempt} failed: {e}", start)
 
-            # Apply patch
-            apply_ok = await self._runner.apply_patch(fixer_result.patch)
+            # Apply edits (preferred: exact snippet replacement -> real git diff)
+            apply_ok = False
+            apply_err = "Patch could not be applied cleanly."
+            if fixer_result.edits:
+                apply_ok, diff_or_err = await self._runner.apply_edits(fixer_result.edits)
+                if apply_ok:
+                    fixer_result.patch = diff_or_err
+                else:
+                    apply_err = diff_or_err
+
             if not apply_ok:
-                last_feedback = "Patch could not be applied cleanly."
+                apply_ok = await self._runner.apply_patch(fixer_result.patch)
+
+            if not apply_ok:
+                last_feedback = apply_err
+                _emit(state, AgentName.FIXER, "error", f"Attempt {attempt}: {apply_err}")
                 await self._runner.reset_to_baseline()
                 continue
+
+            _emit(
+                state,
+                AgentName.FIXER,
+                "completed",
+                f"Applied patch on attempt {attempt} ({len(fixer_result.changed_files)} files)",
+            )
 
             # Run regression test
             if state.reproducer:
@@ -202,6 +223,7 @@ class Orchestrator:
 
             # Verifier
             try:
+                _emit(state, AgentName.VERIFIER, "started", f"Reviewing attempt {attempt}")
                 verifier_result, usage = await self._verifier.run(
                     state, fixer_result, state.reproducer or _empty_reproducer(),
                     regression_output, suite_output,
@@ -209,6 +231,12 @@ class Orchestrator:
                 state.verifier_results.append(verifier_result)
                 _add_usage(state, usage)
                 last_feedback = verifier_result.feedback
+                _emit(
+                    state,
+                    AgentName.VERIFIER,
+                    "completed",
+                    f"Attempt {attempt}: passed={verifier_result.passed}",
+                )
             except Exception as e:
                 log.warning("verifier.error", run_id=state.run_id, error=str(e))
                 await self._runner.reset_to_baseline()

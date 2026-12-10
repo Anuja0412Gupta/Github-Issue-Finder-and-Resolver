@@ -10,7 +10,14 @@ import structlog
 
 from ..config import settings
 from ..providers.gemini import GeminiProvider, MockProvider, ProviderUsage
-from ..schemas import ExplorerResult, FixerResult, ReproducerResult, RunState, TriageResult
+from ..schemas import (
+    ExplorerResult,
+    FileEdit,
+    FixerResult,
+    ReproducerResult,
+    RunState,
+    TriageResult,
+)
 
 log = structlog.get_logger()
 
@@ -61,7 +68,7 @@ class FixerAgent:
         root = Path(repo_path)
 
         # Build file context for top candidates
-        file_ctx = _build_file_context(root, explorer, max_lines=300)
+        file_ctx = _build_file_context(root, explorer, max_lines=600)
 
         feedback_section = ""
         if previous_feedback:
@@ -117,10 +124,21 @@ def _parse_fixer(text: str, attempt: int) -> FixerResult:
     text = re.sub(r"```(?:json)?\s*", "", text).strip().rstrip("`").strip()
     try:
         data = json.loads(text)
+        raw_changes = data.get("changed_files", [])
+        edits = [
+            FileEdit(
+                file_path=f["file_path"],
+                original_snippet=f.get("original_snippet", ""),
+                replacement_snippet=f.get("replacement_snippet", ""),
+            )
+            for f in raw_changes
+            if isinstance(f, dict) and "file_path" in f
+        ]
         return FixerResult(
             patch=data.get("patch", ""),
             root_cause=data.get("root_cause", "Unknown"),
-            changed_files=[f["file_path"] for f in data.get("changed_files", [])],
+            changed_files=[e.file_path for e in edits],
+            edits=edits,
             attempt_number=attempt,
         )
     except Exception:

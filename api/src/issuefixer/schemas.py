@@ -107,10 +107,17 @@ class ReproducerResult(BaseModel):
     is_verified: bool = False
 
 
+class FileEdit(BaseModel):
+    file_path: str
+    original_snippet: str
+    replacement_snippet: str
+
+
 class FixerResult(BaseModel):
     patch: str
     root_cause: str
     changed_files: list[str]
+    edits: list[FileEdit] = []
     attempt_number: int
 
 
