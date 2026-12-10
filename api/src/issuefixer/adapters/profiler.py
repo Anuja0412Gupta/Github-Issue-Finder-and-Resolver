@@ -29,7 +29,7 @@ def profile_repo(repo_path: str) -> RepoProfile:
     if any(f in files for f in ("pyproject.toml", "setup.py", "setup.cfg", "requirements.txt")):
         framework = _detect_python_test_framework(root)
         test_cmd = (
-            f"{framework} -x" if framework == "pytest" else "python -m unittest discover"
+            "python -m pytest -x" if framework == "pytest" else "python -m unittest discover"
         )
         return RepoProfile(
             language="python",

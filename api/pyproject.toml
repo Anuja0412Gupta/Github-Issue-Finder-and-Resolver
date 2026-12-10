@@ -24,6 +24,7 @@ dependencies = [
     "python-multipart>=0.0.9",
     "anyio>=4.3.0",
     "structlog>=24.1.0",
+    "pytest>=8.2.0",
 ]
 
 [project.optional-dependencies]

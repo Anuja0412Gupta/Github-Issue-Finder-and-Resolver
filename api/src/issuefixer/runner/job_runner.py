@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -65,6 +66,8 @@ class JobRunner:
     async def setup(self, profile: RepoProfile) -> bool:
         """Install dependencies. Returns True on success."""
         for cmd_str in profile.install_commands:
+            if cmd_str.startswith("pip "):
+                cmd_str = f'"{sys.executable}" -m {cmd_str}'
             result = await self._run_raw(cmd_str, timeout=120)
             if result.exit_code != 0:
                 log.warning("runner.setup_failed", cmd=cmd_str, output=result.output[:500])
@@ -89,6 +92,13 @@ class JobRunner:
         if not _is_allowed(cmd_str):
             log.error("runner.blocked_command", cmd=cmd_str)
             return RunResult(exit_code=1, output=f"BLOCKED: command not on allow-list: {cmd_str}")
+
+        # Ensure pytest/python resolve to the active virtualenv interpreter
+        stripped = cmd_str.strip()
+        if stripped == "pytest" or stripped.startswith("pytest "):
+            cmd_str = f'"{sys.executable}" -m {stripped}'
+        elif stripped.startswith("python "):
+            cmd_str = f'"{sys.executable}" {stripped[7:]}'
 
         return await self._run_raw(cmd_str, timeout=settings.job_timeout_seconds)
 
