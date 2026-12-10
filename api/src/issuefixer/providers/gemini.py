@@ -1,4 +1,4 @@
-"""LLM provider abstraction — currently wraps Google Gemini."""
+"""LLM provider abstraction — currently wraps Google Gemini with rate-limit retry & fallback."""
 
 from __future__ import annotations
 
@@ -12,6 +12,14 @@ import structlog
 from ..config import settings
 
 log = structlog.get_logger()
+
+# Ordered fallback models when a model's daily free-tier quota is exhausted
+_FALLBACK_MODELS = [
+    "gemini-3.5-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemma-4-31b-it",
+]
 
 
 @dataclass
@@ -59,36 +67,54 @@ class GeminiProvider:
         system: str = "",
         model: str | None = None,
     ) -> ProviderResponse:
-        model_name = model or settings.gemini_model_heavy
+        primary = model or settings.gemini_model_heavy
+        candidate_models = [primary] + [m for m in _FALLBACK_MODELS if m != primary]
         full_prompt = f"{system}\n\n{prompt}" if system else prompt
 
-        def _call() -> genai.types.GenerateContentResponse:
-            m = genai.GenerativeModel(model_name)  # type: ignore[attr-defined]
-            return m.generate_content(full_prompt)
-
-        max_attempts = 4
+        last_exc: Exception | None = None
         response: genai.types.GenerateContentResponse | None = None
-        for attempt in range(1, max_attempts + 1):
-            try:
-                response = await asyncio.get_running_loop().run_in_executor(None, _call)
-                break
-            except Exception as exc:
-                msg = str(exc)
-                is_rate_limit = "429" in msg or "ResourceExhausted" in msg or "quota" in msg.lower()
-                is_transient = "503" in msg or "ServiceUnavailable" in msg
-                if (is_rate_limit or is_transient) and attempt < max_attempts:
-                    delay = _extract_retry_delay(msg, default=min(15.0 * attempt, 60.0))
-                    log.warning(
-                        "gemini.rate_limit_retry",
-                        model=model_name,
-                        attempt=attempt,
-                        delay_seconds=delay,
-                    )
-                    await asyncio.sleep(delay)
-                    continue
-                raise
 
-        assert response is not None
+        for active_model in candidate_models:
+            def _call(m_name: str = active_model) -> genai.types.GenerateContentResponse:
+                m = genai.GenerativeModel(m_name)  # type: ignore[attr-defined]
+                return m.generate_content(full_prompt)
+
+            for attempt in range(1, 4):
+                try:
+                    response = await asyncio.get_running_loop().run_in_executor(None, _call)
+                    break
+                except Exception as exc:
+                    last_exc = exc
+                    msg = str(exc)
+
+                    # Daily quota exhausted or model unavailable -> fall back to next model
+                    if _is_daily_quota_or_unavailable(msg):
+                        log.warning(
+                            "gemini.model_fallback",
+                            from_model=active_model,
+                            reason=msg[:160],
+                        )
+                        break
+
+                    # Per-minute rate limit or transient 503 -> wait and retry same model
+                    if _is_transient_or_rpm(msg) and attempt < 3:
+                        delay = _extract_retry_delay(msg, default=min(15.0 * attempt, 60.0))
+                        log.warning(
+                            "gemini.rate_limit_retry",
+                            model=active_model,
+                            attempt=attempt,
+                            delay_seconds=delay,
+                        )
+                        await asyncio.sleep(delay)
+                        continue
+                    raise
+
+            if response is not None:
+                break
+
+        if response is None:
+            assert last_exc is not None
+            raise last_exc
 
         text = response.text or ""
         usage_meta = getattr(response, "usage_metadata", None)
@@ -107,6 +133,25 @@ class GeminiProvider:
                 estimated_cost_usd=cost,
             ),
         )
+
+
+def _is_daily_quota_or_unavailable(msg: str) -> bool:
+    return (
+        "PerDay" in msg
+        or "RequestsPerDay" in msg
+        or "404" in msg
+        or "not found" in msg.lower()
+        or "no longer available" in msg.lower()
+    )
+
+
+def _is_transient_or_rpm(msg: str) -> bool:
+    return (
+        "429" in msg
+        or "ResourceExhausted" in msg
+        or "503" in msg
+        or "ServiceUnavailable" in msg
+    )
 
 
 def _extract_retry_delay(msg: str, default: float = 20.0) -> float:
