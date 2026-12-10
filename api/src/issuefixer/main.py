@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -19,7 +20,11 @@ log = structlog.get_logger()
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     log.info("startup", mock_mode=settings.mock_mode)
-    await init_db()
+    try:
+        await asyncio.wait_for(init_db(), timeout=15.0)
+    except Exception as exc:
+        # Don't block uvicorn port binding if managed DB is slow to wake up
+        log.warning("startup.init_db_deferred", error=str(exc))
     yield
     log.info("shutdown")
 
