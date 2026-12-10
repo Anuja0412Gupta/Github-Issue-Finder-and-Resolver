@@ -28,7 +28,9 @@ Rules (non-negotiable):
 2. Do NOT weaken, skip, or modify existing tests.
 3. Do NOT add dummy returns or no-op patches just to make tests pass.
 4. Explain the ROOT CAUSE clearly.
-5. Return ONLY valid JSON — no markdown fences, no extra text.
+5. In changed_files, file_path MUST match the exact file from "Top suspect files"
+   where original_snippet appears verbatim.
+6. Return ONLY valid JSON — no markdown fences, no extra text.
 
 Schema:
 {
@@ -67,7 +69,7 @@ class FixerAgent:
         root = Path(repo_path)
 
         # Build file context for top candidates
-        file_ctx = _build_file_context(root, explorer, max_lines=600)
+        file_ctx = _build_file_context(root, explorer, max_lines=1200)
 
         feedback_section = ""
         if previous_feedback:

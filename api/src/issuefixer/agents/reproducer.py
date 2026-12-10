@@ -52,7 +52,7 @@ class ReproducerAgent:
         log.info("reproducer.start", run_id=state.run_id)
 
         # Read top candidate files for context
-        file_snippets = _read_candidate_snippets(repo_path, explorer, max_lines=200)
+        file_snippets = _read_candidate_snippets(repo_path, explorer, max_lines=800)
 
         prompt = (
             f"Repository: {state.repo_url} "

@@ -127,11 +127,13 @@ class JobRunner:
             if not target.is_file():
                 return False, f"File does not exist: {edit.file_path}"
 
-            content = target.read_text(encoding="utf-8", errors="replace")
-            if not edit.original_snippet or edit.original_snippet not in content:
+            content = target.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+            snippet = edit.original_snippet.replace("\r\n", "\n")
+            replacement = edit.replacement_snippet.replace("\r\n", "\n")
+            if not snippet or snippet not in content:
                 return False, f"Original snippet not found in {edit.file_path}"
 
-            new_content = content.replace(edit.original_snippet, edit.replacement_snippet, 1)
+            new_content = content.replace(snippet, replacement, 1)
             target.write_text(new_content, encoding="utf-8")
 
         diff_res = await self._run_raw("git diff", timeout=30)
