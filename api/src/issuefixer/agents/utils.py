@@ -11,7 +11,7 @@ def extract_json_dict(text: str) -> dict[str, Any]:
     """Extract the first valid JSON object from an LLM response."""
     cleaned = re.sub(r"```(?:json)?\s*", "", text).replace("```", "").strip()
     try:
-        parsed = json.loads(cleaned)
+        parsed = json.loads(cleaned, strict=False)
         if isinstance(parsed, dict):
             return parsed
     except Exception:
@@ -21,7 +21,7 @@ def extract_json_dict(text: str) -> dict[str, Any]:
     start = cleaned.find("{")
     end = cleaned.rfind("}")
     if start != -1 and end > start:
-        parsed = json.loads(cleaned[start : end + 1])
+        parsed = json.loads(cleaned[start : end + 1], strict=False)
         if isinstance(parsed, dict):
             return parsed
 
